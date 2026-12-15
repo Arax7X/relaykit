@@ -1,6 +1,5 @@
 # RelayKit
 
-![Rust CI](https://github.com/Arax7X/relaykit/actions/workflows/rust.yml/badge.svg)
 
 RelayKit is an original Rust CLI for routing structured signals to named destinations. It is a local routing planner, not a Discord bot or webhook client.
 
