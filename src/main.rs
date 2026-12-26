@@ -1,18 +1,21 @@
+mod delivery;
+
 use chrono::{SecondsFormat, Utc};
 use clap::{Parser, Subcommand};
 use serde::{Deserialize, Serialize};
 use std::{
-    collections::HashMap,
+    collections::BTreeMap,
     fs::{File, OpenOptions},
     io::{BufRead, BufReader, Write},
     path::Path,
+    process::ExitCode,
 };
 
 const ROUTES_FILE: &str = "relaykit.jsonl";
 
 #[derive(Parser)]
 #[command(name = "relaykit")]
-#[command(about = "Route typed Discord signals to deterministic destinations")]
+#[command(about = "Route signals to Discord, Slack or webhooks", version)]
 struct Cli {
     #[arg(long, global = true)]
     json: bool,
@@ -27,6 +30,7 @@ enum Commands {
     AddRoute {
         #[arg(long)]
         signal: String,
+        /// discord:VAR, slack:VAR, webhook:VAR (VAR holds the URL), or a plain label
         #[arg(long)]
         destination: String,
         #[arg(long)]
@@ -38,6 +42,16 @@ enum Commands {
         signal: String,
         #[arg(long)]
         field: Vec<String>,
+        /// Deliver the signal. Without this, only show where it would go.
+        #[arg(long)]
+        send: bool,
+    },
+    /// Delete matching routes
+    RemoveRoute {
+        #[arg(long)]
+        signal: String,
+        #[arg(long)]
+        destination: String,
     },
     /// List configured routes
     Routes,
@@ -54,8 +68,18 @@ struct Route {
 struct DispatchResult {
     timestamp: String,
     signal: String,
-    fields: HashMap<String, String>,
+    fields: BTreeMap<String, String>,
     destinations: Vec<String>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    deliveries: Vec<Delivery>,
+}
+
+#[derive(Clone, Debug, Serialize)]
+struct Delivery {
+    destination: String,
+    /// "sent", "failed" or "skipped"
+    status: &'static str,
+    detail: String,
 }
 
 fn normalize(value: &str) -> String {
@@ -97,8 +121,8 @@ fn read_routes(path: &Path) -> Result<Vec<Route>, String> {
     Ok(routes)
 }
 
-fn parse_fields(values: &[String]) -> Result<HashMap<String, String>, String> {
-    let mut fields = HashMap::new();
+fn parse_fields(values: &[String]) -> Result<BTreeMap<String, String>, String> {
+    let mut fields = BTreeMap::new();
     for value in values {
         let (key, field_value) = value
             .split_once('=')
@@ -134,13 +158,72 @@ fn matching_destinations(routes: &[Route], signal: &str) -> Vec<String> {
     destinations
 }
 
+fn send_all(destinations: &[String], signal: &delivery::Signal) -> Vec<Delivery> {
+    destinations
+        .iter()
+        .map(|destination| {
+            let (status, detail) = match delivery::parse_target(destination) {
+                None => ("skipped", "label only, nothing to send to".to_string()),
+                Some((kind, variable)) => match std::env::var(variable) {
+                    Err(_) => ("failed", format!("{variable} is not set")),
+                    Ok(url) => match delivery::deliver(kind, &url, signal) {
+                        Ok(code) => ("sent", format!("HTTP {code}")),
+                        Err(error) => ("failed", error),
+                    },
+                },
+            };
+            Delivery {
+                destination: destination.clone(),
+                status,
+                detail,
+            }
+        })
+        .collect()
+}
+
+fn remove_route(path: &Path, signal: &str, destination: &str) -> Result<usize, String> {
+    let routes = read_routes(path)?;
+    let signal = normalize(signal);
+    let kept: Vec<&Route> = routes
+        .iter()
+        .filter(|r| !(normalize(&r.signal) == signal && r.destination == destination.trim()))
+        .collect();
+    let removed = routes.len() - kept.len();
+    if removed > 0 {
+        let mut text = String::new();
+        for route in kept {
+            text.push_str(&serde_json::to_string(route).map_err(|e| e.to_string())?);
+            text.push('\n');
+        }
+        // Write beside the file and rename, so a crash cannot leave half a file.
+        let temporary = path.with_extension("tmp");
+        std::fs::write(&temporary, text)
+            .and_then(|()| std::fs::rename(&temporary, path))
+            .map_err(|e| format!("Unable to write routes: {e}"))?;
+    }
+    Ok(removed)
+}
+
 fn valid_destination(destination: &str) -> bool {
     !destination.trim().is_empty()
         && destination.chars().count() <= 128
         && !destination.chars().any(char::is_control)
+        // A raw URL would store the webhook secret in the routes file.
+        && !destination.contains("://")
 }
 
-fn main() -> Result<(), Box<dyn std::error::Error>> {
+fn main() -> ExitCode {
+    match run() {
+        Ok(true) => ExitCode::SUCCESS,
+        Ok(false) => ExitCode::FAILURE,
+        Err(error) => {
+            eprintln!("relaykit: {error}");
+            ExitCode::FAILURE
+        }
+    }
+}
+
+fn run() -> Result<bool, Box<dyn std::error::Error>> {
     let cli = Cli::parse();
     let path = Path::new(ROUTES_FILE);
 
@@ -152,8 +235,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         } => {
             let signal = normalize(&signal);
             if signal.is_empty() || !valid_destination(&destination) {
-                eprintln!("Invalid signal or destination");
-                std::process::exit(1);
+                return Err("invalid signal or destination (for a webhook, use \
+                     discord:VAR, slack:VAR or webhook:VAR, not the URL)"
+                    .into());
             }
 
             let route = Route {
@@ -169,15 +253,44 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 println!("Added route {} -> {}", route.signal, route.destination);
             }
         }
-        Commands::Dispatch { signal, field } => {
+        Commands::RemoveRoute {
+            signal,
+            destination,
+        } => {
+            let removed = remove_route(path, &signal, &destination)?;
+            if cli.json {
+                println!("{}", serde_json::json!({ "removed": removed }));
+            } else {
+                println!("Removed {removed} route(s)");
+            }
+            return Ok(removed > 0);
+        }
+        Commands::Dispatch {
+            signal,
+            field,
+            send,
+        } => {
             let fields = parse_fields(&field).map_err(std::io::Error::other)?;
             let routes = read_routes(path).map_err(std::io::Error::other)?;
-            let result = DispatchResult {
+            let mut result = DispatchResult {
                 timestamp: Utc::now().to_rfc3339_opts(SecondsFormat::Millis, true),
                 signal: normalize(&signal),
                 fields,
                 destinations: matching_destinations(&routes, &signal),
+                deliveries: Vec::new(),
             };
+            if send {
+                result.deliveries = send_all(
+                    &result.destinations,
+                    &delivery::Signal {
+                        name: &result.signal,
+                        timestamp: &result.timestamp,
+                        fields: &result.fields,
+                    },
+                );
+            }
+            let delivered = !result.deliveries.iter().any(|d| d.status == "failed")
+                && (!send || result.deliveries.iter().any(|d| d.status == "sent"));
 
             if cli.json {
                 println!("{}", serde_json::to_string_pretty(&result)?);
@@ -185,10 +298,16 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 println!("No routes matched {}", result.signal);
             } else {
                 println!("Signal: {}", result.signal);
-                for destination in result.destinations {
-                    println!("Route: {destination}");
+                if result.deliveries.is_empty() {
+                    for destination in &result.destinations {
+                        println!("Route: {destination}");
+                    }
+                }
+                for d in &result.deliveries {
+                    println!("{}: {} ({})", d.status, d.destination, d.detail);
                 }
             }
+            return Ok(delivered);
         }
         Commands::Routes => {
             let mut routes = read_routes(path).map_err(std::io::Error::other)?;
@@ -215,7 +334,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         }
     }
 
-    Ok(())
+    Ok(true)
 }
 
 #[cfg(test)]

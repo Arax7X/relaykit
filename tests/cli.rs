@@ -1,0 +1,158 @@
+//! Runs the built binary against a tiny webhook server on 127.0.0.1.
+
+use std::io::{Read, Write};
+use std::net::TcpListener;
+use std::path::{Path, PathBuf};
+use std::process::{Command, Output};
+use std::thread::{self, JoinHandle};
+
+fn workspace(name: &str) -> PathBuf {
+    let dir = std::env::temp_dir().join(format!("relaykit-{}-{name}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    dir
+}
+
+fn relaykit(dir: &Path, args: &[&str], env: &[(&str, &str)]) -> Output {
+    Command::new(env!("CARGO_BIN_EXE_relaykit"))
+        .current_dir(dir)
+        .args(args)
+        .envs(env.iter().copied())
+        .env("NO_PROXY", "127.0.0.1,localhost")
+        .output()
+        .unwrap()
+}
+
+fn add(dir: &Path, destination: &str) -> Output {
+    relaykit(
+        dir,
+        &[
+            "add-route",
+            "--signal",
+            "deploy",
+            "--destination",
+            destination,
+        ],
+        &[],
+    )
+}
+
+/// Answers one request per status line, and returns the request bodies.
+fn server(statuses: &'static [&'static str]) -> (String, JoinHandle<Vec<String>>) {
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let url = format!(
+        "http://{}/hooks/SECRET-TOKEN",
+        listener.local_addr().unwrap()
+    );
+    let handle = thread::spawn(move || {
+        statuses
+            .iter()
+            .map(|status| {
+                let (mut stream, _) = listener.accept().unwrap();
+                let mut request = Vec::new();
+                let mut chunk = [0u8; 4096];
+                let body = loop {
+                    let n = stream.read(&mut chunk).unwrap();
+                    request.extend_from_slice(&chunk[..n]);
+                    let text = String::from_utf8_lossy(&request).into_owned();
+                    let Some((head, body)) = text.split_once("\r\n\r\n") else {
+                        continue;
+                    };
+                    let length = head
+                        .lines()
+                        .filter_map(|l| l.split_once(':'))
+                        .find(|(k, _)| k.eq_ignore_ascii_case("content-length"))
+                        .map_or(0, |(_, v)| v.trim().parse::<usize>().unwrap());
+                    if body.len() >= length || n == 0 {
+                        break body.to_string();
+                    }
+                };
+                let reply = format!(
+                    "HTTP/1.1 {status}\r\nretry-after: 0\r\ncontent-length: 0\r\nconnection: close\r\n\r\n"
+                );
+                stream.write_all(reply.as_bytes()).unwrap();
+                body
+            })
+            .collect()
+    });
+    (url, handle)
+}
+
+fn text(output: &Output) -> String {
+    String::from_utf8_lossy(&output.stdout).into_owned()
+}
+
+fn json(body: &str) -> serde_json::Value {
+    serde_json::from_str(body).unwrap()
+}
+
+const SEND: [&str; 6] = [
+    "dispatch",
+    "--signal",
+    "deploy",
+    "--field",
+    "version=1.4",
+    "--send",
+];
+
+#[test]
+fn sends_to_discord_and_skips_plain_labels() {
+    let dir = workspace("discord");
+    let (url, server) = server(&["204 No Content"]);
+    add(&dir, "discord:HOOK");
+    add(&dir, "#just-a-label");
+
+    let output = relaykit(&dir, &SEND, &[("HOOK", &url)]);
+    assert!(output.status.success(), "{}", text(&output));
+    assert!(text(&output).contains("sent: discord:HOOK (HTTP 204)"));
+    assert!(text(&output).contains("skipped: #just-a-label"));
+    let body = json(&server.join().unwrap()[0]);
+    assert_eq!(body["content"], "deploy\nversion: 1.4");
+}
+
+#[test]
+fn retries_once_when_rate_limited() {
+    let dir = workspace("retry");
+    let (url, server) = server(&["429 Too Many Requests", "200 OK"]);
+    add(&dir, "webhook:HOOK");
+
+    let output = relaykit(&dir, &SEND, &[("HOOK", &url)]);
+    assert!(output.status.success(), "{}", text(&output));
+    let bodies = server.join().unwrap();
+    assert_eq!(bodies.len(), 2);
+    assert_eq!(json(&bodies[1])["signal"], "deploy");
+}
+
+#[test]
+fn a_failure_exits_non_zero_without_printing_the_url() {
+    let dir = workspace("fail");
+    let (url, _server) = server(&["500 Internal Server Error"]);
+    add(&dir, "slack:HOOK");
+    add(&dir, "slack:UNSET_HOOK");
+
+    let output = relaykit(&dir, &SEND, &[("HOOK", &url)]);
+    assert!(!output.status.success());
+    let all = text(&output) + &String::from_utf8_lossy(&output.stderr);
+    assert!(all.contains("HTTP 500") && all.contains("UNSET_HOOK is not set"));
+    assert!(!all.contains("SECRET-TOKEN"));
+}
+
+#[test]
+fn refuses_raw_urls_and_removes_routes() {
+    let dir = workspace("remove");
+    assert!(!add(&dir, "https://discord.com/api/webhooks/1/abc")
+        .status
+        .success());
+    assert!(add(&dir, "discord:HOOK").status.success());
+
+    let remove = [
+        "remove-route",
+        "--signal",
+        "DEPLOY",
+        "--destination",
+        "discord:HOOK",
+    ];
+    assert!(relaykit(&dir, &remove, &[]).status.success());
+    assert!(!relaykit(&dir, &remove, &[]).status.success());
+    assert!(text(&relaykit(&dir, &["routes"], &[])).contains("No routes configured"));
+}

@@ -1,32 +1,73 @@
 # RelayKit
 
+Route a signal to **Discord**, **Slack** or any **JSON webhook** from the command line.
 
-RelayKit is an original Rust CLI for routing structured signals to named destinations. It is a local routing planner, not a Discord bot or webhook client.
+Define once where each signal goes, then fire it from a script, cron job or CI step.
 
-## Features
-
-- Add and list normalized signal routes
-- Assign route priorities
-- Dispatch structured `key=value` fields
-- Deduplicate destination matches
-- Export route and dispatch data as JSON
-
-## Usage
+## Install
 
 ```bash
-cargo run -- add-route --signal trade-open --destination "#urgent" --priority 10
-cargo run -- add-route --signal trade-open --destination "#audit"
-cargo run -- dispatch --signal trade-open --field symbol=EURUSD --field side=BUY
-cargo run -- routes
-cargo run -- --json dispatch --signal trade-open
+cargo install --git https://github.com/Arax7X/relaykit
 ```
 
-Routes are stored in the local `relaykit.jsonl` file. The file is excluded from Git.
+## Quick start
 
-## Development
+A destination names the environment variable that holds the webhook URL, so the URL
+itself is never written to disk.
+
+```bash
+export TEAM_HOOK="https://discord.com/api/webhooks/..."
+
+relaykit add-route --signal deploy --destination discord:TEAM_HOOK --priority 10
+relaykit add-route --signal deploy --destination "#audit"
+relaykit dispatch  --signal deploy --field version=1.4 --field status=ok --send
+```
+
+```text
+Added route deploy -> discord:TEAM_HOOK
+Added route deploy -> #audit
+Signal: deploy
+sent: discord:TEAM_HOOK (HTTP 204)
+skipped: #audit (label only, nothing to send to)
+```
+
+Without `--send`, `dispatch` only shows where the signal would go.
+
+## Destinations
+
+| Form | Sends |
+|---|---|
+| `discord:VAR` | A Discord message |
+| `slack:VAR` | A Slack incoming-webhook message |
+| `webhook:VAR` | JSON with `signal`, `timestamp` and `fields` |
+| anything else | Nothing. It is a label for planning |
+
+## Other commands
+
+```bash
+relaykit routes
+relaykit remove-route --signal deploy --destination "#audit"
+relaykit --json dispatch --signal deploy --send
+```
+
+Routes are stored in `relaykit.jsonl` in the current directory.
+
+## Behaviour
+
+- The exit code is non-zero if a delivery fails, or if `--send` delivered nothing.
+- A rate-limited request (HTTP 429) is retried once.
+- Field values cannot ping a Discord server or create Slack mentions.
+- Webhook URLs must use `https`, redirects are not followed, and errors never print the URL.
+
+## Tests
 
 ```bash
 cargo test
-cargo fmt --check
-cargo clippy -- -D warnings
 ```
+
+The tests run the real binary against a small webhook server on `127.0.0.1`.
+They do not post to Discord or Slack.
+
+## License
+
+MIT

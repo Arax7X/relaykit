@@ -1,0 +1,163 @@
+//! Delivering a dispatched signal to Discord, Slack or a JSON webhook.
+
+use serde_json::{json, Value};
+use std::{collections::BTreeMap, thread, time::Duration};
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Kind {
+    Discord,
+    Slack,
+    Webhook,
+}
+
+/// `discord:NAME` means "post to the Discord webhook URL held in $NAME".
+/// Routes store the variable name, so webhook URLs never reach the routes file.
+pub fn parse_target(destination: &str) -> Option<(Kind, &str)> {
+    let (kind, variable) = destination.split_once(':')?;
+    let kind = match kind {
+        "discord" => Kind::Discord,
+        "slack" => Kind::Slack,
+        "webhook" => Kind::Webhook,
+        _ => return None,
+    };
+    let valid = !variable.is_empty()
+        && variable
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || c == '_');
+    valid.then_some((kind, variable))
+}
+
+pub struct Signal<'a> {
+    pub name: &'a str,
+    pub timestamp: &'a str,
+    pub fields: &'a BTreeMap<String, String>,
+}
+
+impl Signal<'_> {
+    fn message(&self) -> String {
+        let mut text = self.name.to_string();
+        for (key, value) in self.fields {
+            text.push_str(&format!("\n{key}: {value}"));
+        }
+        text
+    }
+}
+
+pub fn payload(kind: Kind, signal: &Signal) -> Value {
+    match kind {
+        // Discord rejects content over 2000 characters. An empty mention list
+        // stops a field value such as "@everyone" from pinging the server.
+        Kind::Discord => json!({
+            "content": signal.message().chars().take(2000).collect::<String>(),
+            "allowed_mentions": { "parse": [] },
+        }),
+        // Slack reads <...> as links and mentions, so escape it.
+        Kind::Slack => json!({
+            "text": signal
+                .message()
+                .replace('&', "&amp;")
+                .replace('<', "&lt;")
+                .replace('>', "&gt;"),
+        }),
+        Kind::Webhook => json!({
+            "signal": signal.name,
+            "timestamp": signal.timestamp,
+            "fields": signal.fields,
+        }),
+    }
+}
+
+fn is_safe(url: &str) -> bool {
+    if url.starts_with("https://") {
+        return true;
+    }
+    // Plain http is only for testing against this machine.
+    let Some(rest) = url.strip_prefix("http://") else {
+        return false;
+    };
+    let authority = rest.split(['/', '?', '#']).next().unwrap_or("");
+    let host = authority.split(':').next().unwrap_or("");
+    !authority.contains('@') && matches!(host, "127.0.0.1" | "localhost")
+}
+
+/// Posts the signal once, and once more if the service says it is rate limiting.
+/// Error messages never contain the URL, because a webhook URL is a password.
+pub fn deliver(kind: Kind, url: &str, signal: &Signal) -> Result<u16, String> {
+    if !is_safe(url) {
+        return Err("the webhook URL must use https".into());
+    }
+    let agent: ureq::Agent = ureq::Agent::config_builder()
+        .timeout_global(Some(Duration::from_secs(20)))
+        .http_status_as_error(false)
+        .max_redirects(0)
+        .max_redirects_will_error(false)
+        .build()
+        .into();
+    let body = payload(kind, signal);
+
+    for attempt in 0..2 {
+        let response = agent
+            .post(url)
+            .send_json(&body)
+            .map_err(|error| error.to_string().replace(url, "<webhook>"))?;
+        let status = response.status().as_u16();
+        if (200..300).contains(&status) {
+            return Ok(status);
+        }
+        if status == 429 && attempt == 0 {
+            let wait = response
+                .headers()
+                .get("retry-after")
+                .and_then(|v| v.to_str().ok())
+                .and_then(|v| v.parse::<f64>().ok())
+                .filter(|v| v.is_finite())
+                .unwrap_or(1.0);
+            thread::sleep(Duration::from_secs_f64(wait.clamp(0.0, 10.0)));
+            continue;
+        }
+        return Err(format!("HTTP {status}"));
+    }
+    Err("HTTP 429".into())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn targets_are_kind_and_variable_name() {
+        assert_eq!(
+            parse_target("discord:ALERTS_URL"),
+            Some((Kind::Discord, "ALERTS_URL"))
+        );
+        assert_eq!(parse_target("#alerts"), None);
+        assert_eq!(parse_target("discord:https://x"), None);
+    }
+
+    #[test]
+    fn only_https_or_this_machine() {
+        assert!(is_safe("https://discord.com/api/webhooks/1/x"));
+        assert!(is_safe("http://127.0.0.1:9000/x"));
+        assert!(!is_safe("http://example.com/x"));
+        assert!(!is_safe("http://localhost@example.com/x"));
+        assert!(!is_safe("http://127.0.0.1.example.com/x"));
+    }
+
+    #[test]
+    fn chat_payloads_cannot_ping_or_inject() {
+        let fields = BTreeMap::from([("note".to_string(), "@everyone <!channel>".to_string())]);
+        let signal = Signal {
+            name: "alert",
+            timestamp: "t",
+            fields: &fields,
+        };
+        assert_eq!(
+            payload(Kind::Discord, &signal)["allowed_mentions"]["parse"],
+            json!([])
+        );
+        assert!(payload(Kind::Slack, &signal)["text"]
+            .as_str()
+            .unwrap()
+            .contains("&lt;!channel&gt;"));
+    }
+}
