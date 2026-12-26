@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.2.1
 
 - Adding the same route twice is refused
 - A damaged routes file is reported with its name and line number
