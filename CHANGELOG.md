@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- Adding the same route twice is refused
+- A damaged routes file is reported with its name and line number
+- Every option in `--help` now has a description
+
 ## 0.2.0
 
 - `dispatch --send` delivers to Discord, Slack and JSON webhooks

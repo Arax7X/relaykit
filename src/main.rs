@@ -17,6 +17,7 @@ const ROUTES_FILE: &str = "relaykit.jsonl";
 #[command(name = "relaykit")]
 #[command(about = "Route signals to Discord, Slack or webhooks", version)]
 struct Cli {
+    /// Print results as JSON
     #[arg(long, global = true)]
     json: bool,
 
@@ -28,18 +29,22 @@ struct Cli {
 enum Commands {
     /// Register a routing rule
     AddRoute {
+        /// Name of the event, such as deploy
         #[arg(long)]
         signal: String,
         /// discord:VAR, slack:VAR, webhook:VAR (VAR holds the URL), or a plain label
         #[arg(long)]
         destination: String,
+        /// Higher numbers are sent first
         #[arg(long)]
         priority: Option<i32>,
     },
     /// Dispatch a signal to matching routes
     Dispatch {
+        /// Name of the event, such as deploy
         #[arg(long)]
         signal: String,
+        /// Extra detail as key=value; repeatable
         #[arg(long)]
         field: Vec<String>,
         /// Deliver the signal. Without this, only show where it would go.
@@ -48,8 +53,10 @@ enum Commands {
     },
     /// Delete matching routes
     RemoveRoute {
+        /// Name of the event
         #[arg(long)]
         signal: String,
+        /// Destination exactly as `routes` lists it
         #[arg(long)]
         destination: String,
     },
@@ -109,14 +116,18 @@ fn read_routes(path: &Path) -> Result<Vec<Route>, String> {
     let reader = BufReader::new(file);
     let mut routes = Vec::new();
 
-    for line in reader.lines() {
+    for (number, line) in reader.lines().enumerate() {
         let line = line.map_err(|error| error.to_string())?;
         if line.trim().is_empty() {
             continue;
         }
-        routes.push(
-            serde_json::from_str(&line).map_err(|error| format!("Invalid route entry: {error}"))?,
-        );
+        routes.push(serde_json::from_str(&line).map_err(|error| {
+            format!(
+                "{} line {} is not a route: {error}",
+                path.display(),
+                number + 1
+            )
+        })?);
     }
     Ok(routes)
 }
@@ -245,6 +256,16 @@ fn run() -> Result<bool, Box<dyn std::error::Error>> {
                 destination: destination.trim().to_string(),
                 priority: priority.unwrap_or(0),
             };
+            let exists = read_routes(path)?
+                .iter()
+                .any(|r| r.signal == route.signal && r.destination == route.destination);
+            if exists {
+                return Err(format!(
+                    "route {} -> {} already exists (remove it first to change it)",
+                    route.signal, route.destination
+                )
+                .into());
+            }
             add_route(path, &route).map_err(std::io::Error::other)?;
 
             if cli.json {

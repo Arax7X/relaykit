@@ -156,3 +156,21 @@ fn refuses_raw_urls_and_removes_routes() {
     assert!(!relaykit(&dir, &remove, &[]).status.success());
     assert!(text(&relaykit(&dir, &["routes"], &[])).contains("No routes configured"));
 }
+
+#[test]
+fn the_same_route_is_not_added_twice() {
+    let dir = std::env::temp_dir().join(format!("relaykit-dup-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let add = |signal: &str| {
+        std::process::Command::new(env!("CARGO_BIN_EXE_relaykit"))
+            .current_dir(&dir)
+            .args(["add-route", "--signal", signal, "--destination", "audit"])
+            .output()
+            .unwrap()
+            .status
+            .success()
+    };
+    assert!(add("deploy"));
+    assert!(!add("Deploy"));
+    std::fs::remove_dir_all(&dir).unwrap();
+}
