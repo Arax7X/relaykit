@@ -199,3 +199,14 @@ fn a_repeated_field_is_an_error() {
     );
     assert!(!out.status.success());
 }
+
+#[test]
+fn routes_can_live_in_another_file() {
+    let dir = workspace("routes-option");
+    let env = [("RELAYKIT_ROUTES", "prod.jsonl")];
+    let args = ["add-route", "--signal", "deploy", "--destination", "#ops"];
+    assert!(relaykit(&dir, &args, &env).status.success());
+    assert!(dir.join("prod.jsonl").exists() && !dir.join("relaykit.jsonl").exists());
+    let listed = relaykit(&dir, &["routes", "--routes", "prod.jsonl"], &[]);
+    assert!(String::from_utf8_lossy(&listed.stdout).contains("#ops"));
+}
