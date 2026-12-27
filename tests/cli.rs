@@ -174,3 +174,15 @@ fn the_same_route_is_not_added_twice() {
     assert!(!add("Deploy"));
     std::fs::remove_dir_all(&dir).unwrap();
 }
+
+#[test]
+fn a_missing_last_newline_does_not_break_the_file() {
+    let dir = workspace("newline");
+    std::fs::write(
+        dir.join("relaykit.jsonl"),
+        r##"{"signal":"deploy","destination":"#a","priority":0}"##,
+    )
+    .unwrap();
+    assert!(add(&dir, "#b").status.success());
+    assert!(relaykit(&dir, &["routes"], &[]).status.success());
+}

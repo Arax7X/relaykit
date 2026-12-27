@@ -94,11 +94,17 @@ fn normalize(value: &str) -> String {
 }
 
 fn add_route(path: &Path, route: &Route) -> Result<(), String> {
+    // A last line without a newline would swallow the new route.
+    let joined = std::fs::read(path)
+        .is_ok_and(|bytes| bytes.last().is_some_and(|byte| *byte != b'\n'));
     let mut file = OpenOptions::new()
         .create(true)
         .append(true)
         .open(path)
         .map_err(|error| format!("Unable to open routes: {error}"))?;
+    if joined {
+        writeln!(file).map_err(|error| format!("Unable to write route: {error}"))?;
+    }
     writeln!(
         file,
         "{}",
