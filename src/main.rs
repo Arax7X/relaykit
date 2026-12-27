@@ -147,7 +147,11 @@ fn parse_fields(values: &[String]) -> Result<BTreeMap<String, String>, String> {
         if key.trim().is_empty() || field_value.trim().is_empty() {
             return Err(format!("Invalid field: {value}"));
         }
-        fields.insert(normalize(key), field_value.trim().to_string());
+        let key = normalize(key);
+        if fields.contains_key(&key) {
+            return Err(format!("Field given twice: {key}"));
+        }
+        fields.insert(key, field_value.trim().to_string());
     }
     Ok(fields)
 }

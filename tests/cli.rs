@@ -186,3 +186,14 @@ fn a_missing_last_newline_does_not_break_the_file() {
     assert!(add(&dir, "#b").status.success());
     assert!(relaykit(&dir, &["routes"], &[]).status.success());
 }
+
+#[test]
+fn a_repeated_field_is_an_error() {
+    let dir = workspace("twice");
+    let out = relaykit(
+        &dir,
+        &["dispatch", "--signal", "deploy", "--field", "a=1", "--field", "A=2"],
+        &[],
+    );
+    assert!(!out.status.success());
+}
