@@ -21,6 +21,10 @@ struct Cli {
     #[arg(long, global = true)]
     json: bool,
 
+    /// Routes file (default: relaykit.jsonl, or RELAYKIT_ROUTES)
+    #[arg(long, global = true)]
+    routes: Option<std::path::PathBuf>,
+
     #[command(subcommand)]
     command: Commands,
 }
@@ -246,7 +250,11 @@ fn main() -> ExitCode {
 
 fn run() -> Result<bool, Box<dyn std::error::Error>> {
     let cli = Cli::parse();
-    let path = Path::new(ROUTES_FILE);
+    let path = cli
+        .routes
+        .or_else(|| std::env::var_os("RELAYKIT_ROUTES").map(Into::into))
+        .unwrap_or_else(|| ROUTES_FILE.into());
+    let path = path.as_path();
 
     match cli.command {
         Commands::AddRoute {
