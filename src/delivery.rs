@@ -76,8 +76,11 @@ fn is_safe(url: &str) -> bool {
         return false;
     };
     let authority = rest.split(['/', '?', '#']).next().unwrap_or("");
-    let host = authority.split(':').next().unwrap_or("");
-    !authority.contains('@') && matches!(host, "127.0.0.1" | "localhost")
+    let host = match authority.strip_prefix("[::1]") {
+        Some(port) if port.is_empty() || port.starts_with(':') => "::1",
+        _ => authority.split(':').next().unwrap_or(""),
+    };
+    !authority.contains('@') && matches!(host, "127.0.0.1" | "localhost" | "::1")
 }
 
 /// Posts the signal once, and once more if the service says it is rate limiting.
@@ -139,6 +142,8 @@ mod tests {
         assert!(is_safe("https://discord.com/api/webhooks/1/x"));
         assert!(is_safe("http://127.0.0.1:9000/x"));
         assert!(!is_safe("http://example.com/x"));
+        assert!(is_safe("http://[::1]:9000/x"));
+        assert!(!is_safe("http://[::1].example.com/x"));
         assert!(!is_safe("http://localhost@example.com/x"));
         assert!(!is_safe("http://127.0.0.1.example.com/x"));
     }
