@@ -78,3 +78,7 @@ MIT
 relaykit --routes staging.jsonl routes
 RELAYKIT_ROUTES=prod.jsonl relaykit routes
 ```
+
+## Checking the setup
+
+`relaykit check` lists routes whose environment variable is missing and exits with a failure. Nothing is sent.
