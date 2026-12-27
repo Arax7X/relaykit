@@ -71,3 +71,10 @@ They do not post to Discord or Slack.
 ## License
 
 MIT
+
+## Separate route files
+
+```sh
+relaykit --routes staging.jsonl routes
+RELAYKIT_ROUTES=prod.jsonl relaykit routes
+```
