@@ -210,3 +210,18 @@ fn routes_can_live_in_another_file() {
     let listed = relaykit(&dir, &["routes", "--routes", "prod.jsonl"], &[]);
     assert!(String::from_utf8_lossy(&listed.stdout).contains("#ops"));
 }
+
+#[test]
+fn check_reports_unset_variables_before_anything_is_sent() {
+    let dir = workspace("check");
+    assert!(add(&dir, "slack:RELAY_CHECK_URL").status.success());
+    let bad = relaykit(&dir, &["check"], &[]);
+    assert!(!bad.status.success());
+    assert!(String::from_utf8_lossy(&bad.stdout).contains("RELAY_CHECK_URL"));
+    let good = relaykit(
+        &dir,
+        &["check"],
+        &[("RELAY_CHECK_URL", "http://127.0.0.1:9/x")],
+    );
+    assert!(good.status.success());
+}

@@ -66,6 +66,8 @@ enum Commands {
     },
     /// List configured routes
     Routes,
+    /// Check that every route's environment variable is set
+    Check,
 }
 
 #[derive(Clone, Debug, Deserialize, Serialize, PartialEq)]
@@ -347,6 +349,25 @@ fn run() -> Result<bool, Box<dyn std::error::Error>> {
                 }
             }
             return Ok(delivered);
+        }
+        Commands::Check => {
+            let routes = read_routes(path).map_err(std::io::Error::other)?;
+            let missing: Vec<&Route> = routes
+                .iter()
+                .filter(|r| {
+                    delivery::parse_target(&r.destination)
+                        .is_some_and(|(_, variable)| std::env::var_os(variable).is_none())
+                })
+                .collect();
+            if cli.json {
+                println!("{}", serde_json::to_string_pretty(&missing)?);
+            } else {
+                for r in &missing {
+                    println!("{} -> {}: variable is not set", r.signal, r.destination);
+                }
+                println!("{} route(s), {} not ready", routes.len(), missing.len());
+            }
+            return Ok(missing.is_empty());
         }
         Commands::Routes => {
             let mut routes = read_routes(path).map_err(std::io::Error::other)?;
