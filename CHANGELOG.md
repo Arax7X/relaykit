@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- A route for the signal `*` receives every signal, for an audit channel.
 - A routes file saved with a byte order mark (common on Windows) is read.
 
 ## 0.2.1

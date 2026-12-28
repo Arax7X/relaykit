@@ -247,3 +247,22 @@ fn a_byte_order_mark_does_not_break_the_file() {
     assert!(listed.status.success());
     assert!(text(&listed).contains("audit"));
 }
+
+#[test]
+fn a_star_route_hears_every_signal_once() {
+    let dir = workspace("star");
+    for (signal, destination) in [("*", "audit"), ("deploy", "audit"), ("deploy", "ops")] {
+        let args = [
+            "add-route",
+            "--signal",
+            signal,
+            "--destination",
+            destination,
+        ];
+        assert!(relaykit(&dir, &args, &[]).status.success());
+    }
+    let deploy = relaykit(&dir, &["dispatch", "--signal", "deploy"], &[]);
+    assert_eq!(text(&deploy), "Signal: deploy\nRoute: audit\nRoute: ops\n");
+    let other = relaykit(&dir, &["dispatch", "--signal", "backup"], &[]);
+    assert_eq!(text(&other), "Signal: backup\nRoute: audit\n");
+}

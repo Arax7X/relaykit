@@ -33,7 +33,7 @@ struct Cli {
 enum Commands {
     /// Register a routing rule
     AddRoute {
-        /// Name of the event, such as deploy
+        /// Name of the event, such as deploy, or "*" for every signal
         #[arg(long)]
         signal: String,
         /// discord:VAR, slack:VAR, webhook:VAR (VAR holds the URL), or a plain label
@@ -168,7 +168,8 @@ fn matching_destinations(routes: &[Route], signal: &str) -> Vec<String> {
     let signal = normalize(signal);
     let mut matching: Vec<Route> = routes
         .iter()
-        .filter(|route| normalize(&route.signal) == signal)
+        // A route for "*" hears every signal.
+        .filter(|route| normalize(&route.signal) == signal || normalize(&route.signal) == "*")
         .cloned()
         .collect();
     matching.sort_by(|left, right| {
