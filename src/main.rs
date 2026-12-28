@@ -130,10 +130,12 @@ fn read_routes(path: &Path) -> Result<Vec<Route>, String> {
 
     for (number, line) in reader.lines().enumerate() {
         let line = line.map_err(|error| error.to_string())?;
+        // Some Windows editors put an invisible mark before the first line.
+        let line = line.trim_start_matches('\u{feff}');
         if line.trim().is_empty() {
             continue;
         }
-        routes.push(serde_json::from_str(&line).map_err(|error| {
+        routes.push(serde_json::from_str(line).map_err(|error| {
             format!(
                 "{} line {} is not a route: {error}",
                 path.display(),

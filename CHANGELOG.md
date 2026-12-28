@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- A routes file saved with a byte order mark (common on Windows) is read.
+
 ## 0.2.1
 
 - Adding the same route twice is refused

@@ -234,3 +234,16 @@ fn check_counts_an_empty_variable_as_missing() {
         .status
         .success());
 }
+
+#[test]
+fn a_byte_order_mark_does_not_break_the_file() {
+    let dir = workspace("bom");
+    std::fs::write(
+        dir.join("relaykit.jsonl"),
+        "\u{feff}{\"signal\":\"deploy\",\"destination\":\"audit\",\"priority\":0}\n",
+    )
+    .unwrap();
+    let listed = relaykit(&dir, &["routes"], &[]);
+    assert!(listed.status.success());
+    assert!(text(&listed).contains("audit"));
+}
