@@ -355,8 +355,9 @@ fn run() -> Result<bool, Box<dyn std::error::Error>> {
             let missing: Vec<&Route> = routes
                 .iter()
                 .filter(|r| {
-                    delivery::parse_target(&r.destination)
-                        .is_some_and(|(_, variable)| std::env::var_os(variable).is_none())
+                    delivery::parse_target(&r.destination).is_some_and(|(_, variable)| {
+                        std::env::var_os(variable).is_none_or(|v| v.is_empty())
+                    })
                 })
                 .collect();
             if cli.json {

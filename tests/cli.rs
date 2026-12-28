@@ -225,3 +225,12 @@ fn check_reports_unset_variables_before_anything_is_sent() {
     );
     assert!(good.status.success());
 }
+
+#[test]
+fn check_counts_an_empty_variable_as_missing() {
+    let dir = workspace("check-empty");
+    assert!(add(&dir, "slack:RELAY_EMPTY_URL").status.success());
+    assert!(!relaykit(&dir, &["check"], &[("RELAY_EMPTY_URL", "")])
+        .status
+        .success());
+}
