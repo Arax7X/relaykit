@@ -242,6 +242,14 @@ fn valid_destination(destination: &str) -> bool {
         && !destination.contains("://")
 }
 
+/// Looks like it should be sent somewhere, but would be kept as a plain label.
+fn misspelled(destination: &str) -> bool {
+    let destination = destination.trim();
+    destination.split_once(':').is_some_and(|(kind, _)| {
+        ["discord", "slack", "webhook"].contains(&normalize(kind).as_str())
+    }) && delivery::parse_target(destination).is_none()
+}
+
 fn main() -> ExitCode {
     match run() {
         Ok(true) => ExitCode::SUCCESS,
@@ -268,6 +276,13 @@ fn run() -> Result<bool, Box<dyn std::error::Error>> {
             priority,
         } => {
             let signal = normalize(&signal);
+            if misspelled(&destination) {
+                return Err(format!(
+                    "{destination} would never be sent; write it as discord:VAR, slack:VAR or \
+                     webhook:VAR, with VAR made of letters, digits and _"
+                )
+                .into());
+            }
             if signal.is_empty() || !valid_destination(&destination) {
                 return Err("invalid signal or destination (for a webhook, use \
                      discord:VAR, slack:VAR or webhook:VAR, not the URL)"

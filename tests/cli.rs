@@ -266,3 +266,17 @@ fn a_star_route_hears_every_signal_once() {
     let other = relaykit(&dir, &["dispatch", "--signal", "backup"], &[]);
     assert_eq!(text(&other), "Signal: backup\nRoute: audit\n");
 }
+
+#[test]
+fn a_destination_that_would_never_be_sent_is_refused() {
+    let dir = workspace("misspelled");
+    for wrong in [
+        "Discord:HOOK",
+        "slack: HOOK",
+        "webhook:$HOOK",
+        "discord :HOOK",
+    ] {
+        assert!(!add(&dir, wrong).status.success(), "{wrong}");
+    }
+    assert!(add(&dir, "#ops: discord").status.success());
+}
