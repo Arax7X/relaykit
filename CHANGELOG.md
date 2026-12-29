@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- An empty signal name is refused; it used to be sent to every `*` route.
 - A destination such as `Discord:HOOK` or `slack: HOOK` is refused instead of becoming a label that is never sent.
 - A route for the signal `*` receives every signal, for an audit channel.
 - A routes file saved with a byte order mark (common on Windows) is read.

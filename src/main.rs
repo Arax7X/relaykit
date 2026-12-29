@@ -329,6 +329,10 @@ fn run() -> Result<bool, Box<dyn std::error::Error>> {
             field,
             send,
         } => {
+            // An unset "$EVENT" in a script must not reach the routes for "*".
+            if normalize(&signal).is_empty() {
+                return Err("the signal name is empty".into());
+            }
             let fields = parse_fields(&field).map_err(std::io::Error::other)?;
             let routes = read_routes(path).map_err(std::io::Error::other)?;
             let mut result = DispatchResult {

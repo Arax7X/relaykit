@@ -280,3 +280,13 @@ fn a_destination_that_would_never_be_sent_is_refused() {
     }
     assert!(add(&dir, "#ops: discord").status.success());
 }
+
+#[test]
+fn an_empty_signal_name_reaches_nobody() {
+    let dir = workspace("empty-signal");
+    let args = ["add-route", "--signal", "*", "--destination", "audit"];
+    assert!(relaykit(&dir, &args, &[]).status.success());
+    let out = relaykit(&dir, &["dispatch", "--signal", " "], &[]);
+    assert!(!out.status.success());
+    assert!(text(&out).is_empty());
+}
