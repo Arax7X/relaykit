@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Spaces and line ends around a webhook URL are ignored, and `check` reports a value that is not an `https` URL.
 - An empty signal name is refused; it used to be sent to every `*` route.
 - A destination such as `Discord:HOOK` or `slack: HOOK` is refused instead of becoming a label that is never sent.
 - A route for the signal `*` receives every signal, for an audit channel.

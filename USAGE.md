@@ -81,7 +81,7 @@ RELAYKIT_ROUTES=prod.jsonl relaykit routes
 
 ## Checking the setup
 
-`relaykit check` lists routes whose environment variable is missing and exits with a failure. Nothing is sent.
+`relaykit check` lists routes whose environment variable is missing or is not an `https` URL, and exits with a failure. Nothing is sent.
 
 ## One route for everything
 

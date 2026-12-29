@@ -67,6 +67,20 @@ pub fn payload(kind: Kind, signal: &Signal) -> Value {
     }
 }
 
+/// The webhook URL held in `variable`, or why it cannot be used.
+pub fn webhook_url(variable: &str) -> Result<String, String> {
+    let url = std::env::var(variable).unwrap_or_default();
+    // Secrets read from a file often end in a carriage return or a space.
+    let url = url.trim();
+    if url.is_empty() {
+        Err(format!("{variable} is not set"))
+    } else if !is_safe(url) {
+        Err(format!("{variable} is not an https URL"))
+    } else {
+        Ok(url.to_string())
+    }
+}
+
 fn is_safe(url: &str) -> bool {
     if url.starts_with("https://") {
         return true;

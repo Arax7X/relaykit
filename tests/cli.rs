@@ -290,3 +290,24 @@ fn an_empty_signal_name_reaches_nobody() {
     assert!(!out.status.success());
     assert!(text(&out).is_empty());
 }
+
+#[test]
+fn a_url_with_a_stray_line_end_still_works() {
+    let dir = workspace("crlf");
+    let (url, server) = server(&["204 No Content"]);
+    assert!(add(&dir, "webhook:HOOK").status.success());
+    let padded = format!(" {url}\r\n");
+    let output = relaykit(&dir, &SEND, &[("HOOK", &padded)]);
+    assert!(output.status.success(), "{}", text(&output));
+    server.join().unwrap();
+}
+
+#[test]
+fn check_reports_a_value_that_is_not_an_https_url() {
+    let dir = workspace("check-url");
+    assert!(add(&dir, "slack:HOOK").status.success());
+    let out = relaykit(&dir, &["check"], &[("HOOK", "hooks.slack.com/SECRET")]);
+    assert!(!out.status.success());
+    assert!(text(&out).contains("HOOK is not an https URL"));
+    assert!(!text(&out).contains("SECRET"));
+}

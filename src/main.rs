@@ -194,8 +194,8 @@ fn send_all(destinations: &[String], signal: &delivery::Signal) -> Vec<Delivery>
         .map(|destination| {
             let (status, detail) = match delivery::parse_target(destination) {
                 None => ("skipped", "label only, nothing to send to".to_string()),
-                Some((kind, variable)) => match std::env::var(variable) {
-                    Err(_) => ("failed", format!("{variable} is not set")),
+                Some((kind, variable)) => match delivery::webhook_url(variable) {
+                    Err(problem) => ("failed", problem),
                     Ok(url) => match delivery::deliver(kind, &url, signal) {
                         Ok(code) => ("sent", format!("HTTP {code}")),
                         Err(error) => ("failed", error),
@@ -374,19 +374,19 @@ fn run() -> Result<bool, Box<dyn std::error::Error>> {
         }
         Commands::Check => {
             let routes = read_routes(path).map_err(std::io::Error::other)?;
-            let missing: Vec<&Route> = routes
+            let problems: Vec<(&Route, String)> = routes
                 .iter()
-                .filter(|r| {
-                    delivery::parse_target(&r.destination).is_some_and(|(_, variable)| {
-                        std::env::var_os(variable).is_none_or(|v| v.is_empty())
-                    })
+                .filter_map(|r| {
+                    let (_, variable) = delivery::parse_target(&r.destination)?;
+                    Some((r, delivery::webhook_url(variable).err()?))
                 })
                 .collect();
+            let missing: Vec<&Route> = problems.iter().map(|(r, _)| *r).collect();
             if cli.json {
                 println!("{}", serde_json::to_string_pretty(&missing)?);
             } else {
-                for r in &missing {
-                    println!("{} -> {}: variable is not set", r.signal, r.destination);
+                for (r, problem) in &problems {
+                    println!("{} -> {}: {problem}", r.signal, r.destination);
                 }
                 println!("{} route(s), {} not ready", routes.len(), missing.len());
             }
