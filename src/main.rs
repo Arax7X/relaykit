@@ -263,9 +263,12 @@ fn main() -> ExitCode {
 
 fn run() -> Result<bool, Box<dyn std::error::Error>> {
     let cli = Cli::parse();
-    let named: Option<std::path::PathBuf> = cli
-        .routes
-        .or_else(|| std::env::var_os("RELAYKIT_ROUTES").map(Into::into));
+    let named: Option<std::path::PathBuf> = cli.routes.or_else(|| {
+        // CI sets a variable to "" when its value is missing.
+        std::env::var_os("RELAYKIT_ROUTES")
+            .filter(|v| !v.is_empty())
+            .map(Into::into)
+    });
     // A mistyped file name must not look like a setup with nothing wrong in it.
     if let Some(file) = named.as_deref() {
         if !file.exists() && !matches!(cli.command, Commands::AddRoute { .. }) {

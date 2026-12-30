@@ -329,3 +329,13 @@ fn a_named_routes_file_that_is_missing_is_an_error() {
     // The default file may simply not have been created yet.
     assert!(relaykit(&dir, &["check"], &[]).status.success());
 }
+
+#[test]
+fn an_empty_routes_variable_means_the_default_file() {
+    let dir = workspace("empty-routes-var");
+    let env = [("RELAYKIT_ROUTES", "")];
+    let args = ["add-route", "--signal", "deploy", "--destination", "audit"];
+    assert!(relaykit(&dir, &args, &env).status.success());
+    assert!(dir.join("relaykit.jsonl").exists());
+    assert!(text(&relaykit(&dir, &["routes"], &env)).contains("audit"));
+}
