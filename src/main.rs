@@ -263,10 +263,16 @@ fn main() -> ExitCode {
 
 fn run() -> Result<bool, Box<dyn std::error::Error>> {
     let cli = Cli::parse();
-    let path = cli
+    let named: Option<std::path::PathBuf> = cli
         .routes
-        .or_else(|| std::env::var_os("RELAYKIT_ROUTES").map(Into::into))
-        .unwrap_or_else(|| ROUTES_FILE.into());
+        .or_else(|| std::env::var_os("RELAYKIT_ROUTES").map(Into::into));
+    // A mistyped file name must not look like a setup with nothing wrong in it.
+    if let Some(file) = named.as_deref() {
+        if !file.exists() && !matches!(cli.command, Commands::AddRoute { .. }) {
+            return Err(format!("routes file {} does not exist", file.display()).into());
+        }
+    }
+    let path = named.unwrap_or_else(|| ROUTES_FILE.into());
     let path = path.as_path();
 
     match cli.command {

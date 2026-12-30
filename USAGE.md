@@ -79,6 +79,8 @@ relaykit --routes staging.jsonl routes
 RELAYKIT_ROUTES=prod.jsonl relaykit routes
 ```
 
+Only `add-route` creates a named file. The other commands fail if it is missing.
+
 ## Checking the setup
 
 `relaykit check` lists routes whose environment variable is missing or is not an `https` URL, and exits with a failure. Nothing is sent.

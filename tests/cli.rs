@@ -311,3 +311,21 @@ fn check_reports_a_value_that_is_not_an_https_url() {
     assert!(text(&out).contains("HOOK is not an https URL"));
     assert!(!text(&out).contains("SECRET"));
 }
+
+#[test]
+fn a_named_routes_file_that_is_missing_is_an_error() {
+    let dir = workspace("missing-named");
+    for args in [
+        &["check"][..],
+        &["routes"],
+        &["dispatch", "--signal", "deploy"],
+    ] {
+        let mut args = args.to_vec();
+        args.extend(["--routes", "typo.jsonl"]);
+        let out = relaykit(&dir, &args, &[]);
+        assert!(!out.status.success(), "{args:?}");
+        assert!(String::from_utf8_lossy(&out.stderr).contains("typo.jsonl"));
+    }
+    // The default file may simply not have been created yet.
+    assert!(relaykit(&dir, &["check"], &[]).status.success());
+}

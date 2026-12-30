@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- A routes file named with `--routes` or `RELAYKIT_ROUTES` that does not exist is reported; `check` used to pass on it.
 - Spaces and line ends around a webhook URL are ignored, and `check` reports a value that is not an `https` URL.
 - An empty signal name is refused; it used to be sent to every `*` route.
 - A destination such as `Discord:HOOK` or `slack: HOOK` is refused instead of becoming a label that is never sent.
