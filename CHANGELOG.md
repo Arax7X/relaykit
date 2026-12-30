@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-- An empty `RELAYKIT_ROUTES` is treated as not set.
+- `dispatch --message "text"` adds a sentence under the signal name.\n- An empty `RELAYKIT_ROUTES` is treated as not set.
 - A routes file named with `--routes` or `RELAYKIT_ROUTES` that does not exist is reported; `check` used to pass on it.
 - Spaces and line ends around a webhook URL are ignored, and `check` reports a value that is not an `https` URL.
 - An empty signal name is refused; it used to be sent to every `*` route.

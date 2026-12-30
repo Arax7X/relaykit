@@ -51,6 +51,9 @@ enum Commands {
         /// Extra detail as key=value; repeatable
         #[arg(long)]
         field: Vec<String>,
+        /// A sentence to show under the signal name
+        #[arg(long)]
+        message: Option<String>,
         /// Deliver the signal. Without this, only show where it would go.
         #[arg(long)]
         send: bool,
@@ -81,6 +84,8 @@ struct Route {
 struct DispatchResult {
     timestamp: String,
     signal: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    message: Option<String>,
     fields: BTreeMap<String, String>,
     destinations: Vec<String>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
@@ -336,6 +341,7 @@ fn run() -> Result<bool, Box<dyn std::error::Error>> {
         Commands::Dispatch {
             signal,
             field,
+            message,
             send,
         } => {
             // An unset "$EVENT" in a script must not reach the routes for "*".
@@ -347,6 +353,10 @@ fn run() -> Result<bool, Box<dyn std::error::Error>> {
             let mut result = DispatchResult {
                 timestamp: Utc::now().to_rfc3339_opts(SecondsFormat::Millis, true),
                 signal: normalize(&signal),
+                // An unset "$MESSAGE" in a script should not add a blank line.
+                message: message
+                    .map(|m| m.trim().to_string())
+                    .filter(|m| !m.is_empty()),
                 fields,
                 destinations: matching_destinations(&routes, &signal),
                 deliveries: Vec::new(),
@@ -357,6 +367,7 @@ fn run() -> Result<bool, Box<dyn std::error::Error>> {
                     &delivery::Signal {
                         name: &result.signal,
                         timestamp: &result.timestamp,
+                        message: result.message.as_deref(),
                         fields: &result.fields,
                     },
                 );

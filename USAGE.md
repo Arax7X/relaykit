@@ -92,3 +92,11 @@ relaykit add-route --signal "*" --destination slack:AUDIT_HOOK
 ```
 
 A route for `*` receives every signal. A destination that also has its own route is sent to once.
+
+## Adding a sentence
+
+```sh
+relaykit dispatch --signal deploy --message "Version 1.4 is live" --field status=ok --send
+```
+
+The sentence appears under the signal name. Webhooks receive it as `message`. An empty value is left out.

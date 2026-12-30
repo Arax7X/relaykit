@@ -339,3 +339,22 @@ fn an_empty_routes_variable_means_the_default_file() {
     assert!(dir.join("relaykit.jsonl").exists());
     assert!(text(&relaykit(&dir, &["routes"], &env)).contains("audit"));
 }
+
+#[test]
+fn an_empty_message_is_left_out_of_the_result() {
+    let dir = workspace("message");
+    assert!(add(&dir, "audit").status.success());
+    let run = |message: &str| {
+        let args = [
+            "--json",
+            "dispatch",
+            "--signal",
+            "deploy",
+            "--message",
+            message,
+        ];
+        text(&relaykit(&dir, &args, &[]))
+    };
+    assert!(run(" Version 1.4 is live ").contains("\"message\": \"Version 1.4 is live\""));
+    assert!(!run("  ").contains("\"message\""));
+}

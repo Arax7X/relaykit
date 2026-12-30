@@ -30,12 +30,17 @@ pub fn parse_target(destination: &str) -> Option<(Kind, &str)> {
 pub struct Signal<'a> {
     pub name: &'a str,
     pub timestamp: &'a str,
+    pub message: Option<&'a str>,
     pub fields: &'a BTreeMap<String, String>,
 }
 
 impl Signal<'_> {
     fn message(&self) -> String {
         let mut text = self.name.to_string();
+        if let Some(message) = self.message {
+            text.push('\n');
+            text.push_str(message);
+        }
         for (key, value) in self.fields {
             text.push_str(&format!("\n{key}: {value}"));
         }
@@ -59,11 +64,17 @@ pub fn payload(kind: Kind, signal: &Signal) -> Value {
                 .replace('<', "&lt;")
                 .replace('>', "&gt;"),
         }),
-        Kind::Webhook => json!({
-            "signal": signal.name,
-            "timestamp": signal.timestamp,
-            "fields": signal.fields,
-        }),
+        Kind::Webhook => {
+            let mut body = json!({
+                "signal": signal.name,
+                "timestamp": signal.timestamp,
+                "fields": signal.fields,
+            });
+            if let Some(message) = signal.message {
+                body["message"] = message.into();
+            }
+            body
+        }
     }
 }
 
@@ -163,11 +174,35 @@ mod tests {
     }
 
     #[test]
+    fn a_message_is_sent_and_cannot_mention_either() {
+        let fields = BTreeMap::from([("version".to_string(), "1.4".to_string())]);
+        let signal = Signal {
+            name: "deploy",
+            timestamp: "t",
+            message: Some("Live now <!here>"),
+            fields: &fields,
+        };
+        assert_eq!(
+            payload(Kind::Discord, &signal)["content"],
+            "deploy\nLive now <!here>\nversion: 1.4"
+        );
+        assert_eq!(
+            payload(Kind::Slack, &signal)["text"],
+            "deploy\nLive now &lt;!here&gt;\nversion: 1.4"
+        );
+        assert_eq!(
+            payload(Kind::Webhook, &signal)["message"],
+            "Live now <!here>"
+        );
+    }
+
+    #[test]
     fn chat_payloads_cannot_ping_or_inject() {
         let fields = BTreeMap::from([("note".to_string(), "@everyone <!channel>".to_string())]);
         let signal = Signal {
             name: "alert",
             timestamp: "t",
+            message: None,
             fields: &fields,
         };
         assert_eq!(
