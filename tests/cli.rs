@@ -358,3 +358,34 @@ fn an_empty_message_is_left_out_of_the_result() {
     assert!(run(" Version 1.4 is live ").contains("\"message\": \"Version 1.4 is live\""));
     assert!(!run("  ").contains("\"message\""));
 }
+
+#[cfg(unix)]
+#[test]
+fn removing_a_route_keeps_a_linked_file_linked_and_private() {
+    use std::os::unix::fs::{symlink, PermissionsExt};
+    let dir = workspace("linked");
+    let shared = dir.join("shared.jsonl");
+    add(&dir, "#audit");
+    std::fs::rename(dir.join("relaykit.jsonl"), &shared).unwrap();
+    std::fs::set_permissions(&shared, std::fs::Permissions::from_mode(0o600)).unwrap();
+    symlink(&shared, dir.join("relaykit.jsonl")).unwrap();
+
+    let out = relaykit(
+        &dir,
+        &[
+            "remove-route",
+            "--signal",
+            "deploy",
+            "--destination",
+            "#audit",
+        ],
+        &[],
+    );
+
+    assert!(out.status.success());
+    let link = std::fs::symlink_metadata(dir.join("relaykit.jsonl")).unwrap();
+    assert!(link.file_type().is_symlink());
+    assert_eq!(std::fs::read_to_string(&shared).unwrap(), "");
+    let mode = std::fs::metadata(&shared).unwrap().permissions().mode();
+    assert_eq!(mode & 0o777, 0o600);
+}

@@ -231,9 +231,13 @@ fn remove_route(path: &Path, signal: &str, destination: &str) -> Result<usize, S
             text.push('\n');
         }
         // Write beside the file and rename, so a crash cannot leave half a file.
-        let temporary = path.with_extension("tmp");
+        // A linked file is replaced where it lives, and keeps who may read it.
+        let real = path.canonicalize().map_err(|e| e.to_string())?;
+        let temporary = real.with_extension("tmp");
         std::fs::write(&temporary, text)
-            .and_then(|()| std::fs::rename(&temporary, path))
+            .and_then(|()| std::fs::metadata(&real))
+            .and_then(|old| std::fs::set_permissions(&temporary, old.permissions()))
+            .and_then(|()| std::fs::rename(&temporary, &real))
             .map_err(|e| format!("Unable to write routes: {e}"))?;
     }
     Ok(removed)
