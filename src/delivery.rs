@@ -138,11 +138,21 @@ pub fn deliver(kind: Kind, url: &str, signal: &Signal) -> Result<u16, String> {
     let body = payload(kind, signal);
 
     for attempt in 0..2 {
-        let response = agent
+        let mut response = agent
             .post(url)
             .send_json(&body)
             .map_err(|error| error.to_string().replace(url, "<webhook>"))?;
-        let status = response.status().as_u16();
+        let mut status = response.status().as_u16();
+        // Microsoft Teams connectors can say "too many requests" inside a 200.
+        if kind == Kind::Teams
+            && status == 200
+            && response
+                .body_mut()
+                .read_to_string()
+                .is_ok_and(|text| text.contains("returned HTTP error 429"))
+        {
+            status = 429;
+        }
         if (200..300).contains(&status) {
             return Ok(status);
         }
@@ -250,5 +260,46 @@ mod teams {
             card["attachments"][0]["content"]["body"][0]["text"],
             "deploy\n\nstatus: ok"
         );
+    }
+}
+
+#[cfg(test)]
+mod teams_throttle {
+    use super::*;
+    use std::io::{Read, Write};
+
+    #[test]
+    fn a_429_inside_a_200_is_not_a_delivery() {
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let url = format!("http://{}/hook", listener.local_addr().unwrap());
+        let server = std::thread::spawn(move || {
+            let text = "Webhook message delivery failed with error: Microsoft Teams endpoint returned HTTP error 429";
+            for _ in 0..2 {
+                let (mut stream, _) = listener.accept().unwrap();
+                // The whole request, so that closing does not cut the reply off.
+                let (mut request, mut part) = (Vec::new(), [0u8; 4096]);
+                while !request.ends_with(b"}") {
+                    let count = stream.read(&mut part).unwrap();
+                    assert!(count > 0, "the request ended early");
+                    request.extend_from_slice(&part[..count]);
+                }
+                write!(
+                    stream,
+                    "HTTP/1.1 200 OK\r\nretry-after: 0\r\nconnection: close\r\ncontent-length: {}\r\n\r\n{text}",
+                    text.len()
+                )
+                .unwrap();
+            }
+        });
+        let fields = BTreeMap::new();
+        let signal = Signal {
+            name: "deploy",
+            timestamp: "t",
+            message: None,
+            fields: &fields,
+        };
+        let sent = deliver(Kind::Teams, &url, &signal);
+        server.join().unwrap();
+        assert_eq!(sent, Err("HTTP 429".into()));
     }
 }

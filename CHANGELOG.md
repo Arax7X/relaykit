@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- A Teams post that is turned away for coming too often, which Teams reports with HTTP 200, is retried and no longer shown as sent.
 - A webhook address written without `https://` is refused; it was saved, secret and all, as a label that is never sent.
 - A message that begins with a dash, such as a list of changes, and a negative `--priority` are accepted.
 - Cutting the output short, as with `| head`, no longer ends in a panic.
