@@ -451,3 +451,18 @@ fn a_message_may_begin_with_a_dash() {
     assert!(out.status.success());
     assert!(String::from_utf8_lossy(&out.stdout).contains("\"- fixed login\""));
 }
+
+#[test]
+fn an_address_without_https_is_not_saved_as_a_label() {
+    let dir = workspace("bare-address");
+    for address in [
+        "hooks.slack.com/services/T0/B0/SECRET",
+        "discord.com/api/webhooks/1/SECRET",
+    ] {
+        assert!(!add(&dir, address).status.success(), "{address}");
+    }
+    assert!(!dir.join("relaykit.jsonl").exists());
+    for label in ["#ops/on-call", "e.g. the team", "version 1.4/notes"] {
+        assert!(add(&dir, label).status.success(), "{label}");
+    }
+}

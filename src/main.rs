@@ -293,6 +293,16 @@ fn valid_destination(destination: &str) -> bool {
         && !destination.chars().any(char::is_control)
         // A raw URL would store the webhook secret in the routes file.
         && !destination.contains("://")
+        && !address(destination)
+}
+
+/// A web address written without "https://", such as `hooks.slack.com/services/…`.
+fn address(destination: &str) -> bool {
+    destination.trim().split_once('/').is_some_and(|(host, _)| {
+        !host.contains(char::is_whitespace)
+            && host.split('.').count() > 1
+            && host.split('.').all(|part| !part.is_empty())
+    })
 }
 
 /// Looks like it should be sent somewhere, but would be kept as a plain label.
