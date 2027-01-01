@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Cutting the output short, as with `| head`, no longer ends in a panic.
 - Routes added or removed at the same time no longer damage the routes file or undo each other (on Linux and macOS).
 - Teams is named in the help, and a broken teams: route is refused.
 - teams:NAME routes post to a Microsoft Teams webhook.
