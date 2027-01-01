@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Teams is named in the help, and a broken teams: route is refused.
 - teams:NAME routes post to a Microsoft Teams webhook.
 - `remove-route` changes a linked routes file where it lives instead of replacing the link, and keeps its permissions.
 - `dispatch --message "text"` adds a sentence under the signal name.\n- An empty `RELAYKIT_ROUTES` is treated as not set.

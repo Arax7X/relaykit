@@ -15,7 +15,7 @@ const ROUTES_FILE: &str = "relaykit.jsonl";
 
 #[derive(Parser)]
 #[command(name = "relaykit")]
-#[command(about = "Route signals to Discord, Slack or webhooks", version)]
+#[command(about = "Route signals to Discord, Slack, Teams or webhooks", version)]
 struct Cli {
     /// Print results as JSON
     #[arg(long, global = true)]
@@ -36,7 +36,7 @@ enum Commands {
         /// Name of the event, such as deploy, or "*" for every signal
         #[arg(long)]
         signal: String,
-        /// discord:VAR, slack:VAR, webhook:VAR (VAR holds the URL), or a plain label
+        /// discord:VAR, slack:VAR, teams:VAR, webhook:VAR (VAR holds the URL), or a plain label
         #[arg(long)]
         destination: String,
         /// Higher numbers are sent first
@@ -255,7 +255,7 @@ fn valid_destination(destination: &str) -> bool {
 fn misspelled(destination: &str) -> bool {
     let destination = destination.trim();
     destination.split_once(':').is_some_and(|(kind, _)| {
-        ["discord", "slack", "webhook"].contains(&normalize(kind).as_str())
+        ["discord", "slack", "teams", "webhook"].contains(&normalize(kind).as_str())
     }) && delivery::parse_target(destination).is_none()
 }
 
@@ -296,14 +296,14 @@ fn run() -> Result<bool, Box<dyn std::error::Error>> {
             let signal = normalize(&signal);
             if misspelled(&destination) {
                 return Err(format!(
-                    "{destination} would never be sent; write it as discord:VAR, slack:VAR or \
-                     webhook:VAR, with VAR made of letters, digits and _"
+                    "{destination} would never be sent; write it as discord:VAR, slack:VAR, \
+                     teams:VAR or webhook:VAR, with VAR made of letters, digits and _"
                 )
                 .into());
             }
             if signal.is_empty() || !valid_destination(&destination) {
                 return Err("invalid signal or destination (for a webhook, use \
-                     discord:VAR, slack:VAR or webhook:VAR, not the URL)"
+                     discord:VAR, slack:VAR, teams:VAR or webhook:VAR, not the URL)"
                     .into());
             }
 
@@ -493,5 +493,17 @@ mod tests {
     fn parses_fields() {
         let fields = parse_fields(&["Symbol=EURUSD".to_string(), "Side=BUY".to_string()]).unwrap();
         assert_eq!(fields.get("symbol").map(String::as_str), Some("EURUSD"));
+    }
+}
+
+#[cfg(test)]
+mod teams_spelling {
+    use super::*;
+
+    #[test]
+    fn a_broken_teams_route_is_not_kept_as_a_label() {
+        assert!(misspelled("teams:my-hook"));
+        assert!(misspelled("Teams : HOOK!"));
+        assert!(!misspelled("teams:TEAM_HOOK"));
     }
 }
