@@ -389,3 +389,32 @@ fn removing_a_route_keeps_a_linked_file_linked_and_private() {
     let mode = std::fs::metadata(&shared).unwrap().permissions().mode();
     assert_eq!(mode & 0o777, 0o600);
 }
+
+#[test]
+fn routes_changed_at_the_same_time_are_all_kept_or_removed() {
+    let dir = workspace("together");
+    let change = |command: &'static str| {
+        let children: Vec<_> = (0..40)
+            .map(|i| {
+                Command::new(env!("CARGO_BIN_EXE_relaykit"))
+                    .current_dir(&dir)
+                    .args([command, "--signal", "deploy", "--destination"])
+                    .arg(format!("#team-{i}"))
+                    .stdout(std::process::Stdio::null())
+                    .spawn()
+                    .unwrap()
+            })
+            .collect();
+        for mut child in children {
+            assert!(child.wait().unwrap().success(), "{command}");
+        }
+        std::fs::read_to_string(dir.join("relaykit.jsonl")).unwrap()
+    };
+    assert_eq!(change("add-route").lines().count(), 40);
+    let listed = relaykit(&dir, &["routes"], &[]);
+    assert!(listed.status.success());
+    // Without a lock one removal could undo another, on Unix or elsewhere.
+    if cfg!(unix) {
+        assert_eq!(change("remove-route"), "");
+    }
+}

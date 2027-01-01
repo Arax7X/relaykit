@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Routes added or removed at the same time no longer damage the routes file or undo each other (on Linux and macOS).
 - Teams is named in the help, and a broken teams: route is refused.
 - teams:NAME routes post to a Microsoft Teams webhook.
 - `remove-route` changes a linked routes file where it lives instead of replacing the link, and keeps its permissions.

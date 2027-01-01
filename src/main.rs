@@ -104,24 +104,52 @@ fn normalize(value: &str) -> String {
     value.trim().to_ascii_lowercase()
 }
 
+/// Holds off other copies of relaykit that want to change the routes file, until
+/// the returned file is dropped. Windows locks would also stop the file being
+/// read, so this is for Unix only.
+fn lock(path: &Path) -> Result<Option<File>, String> {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::MetadataExt;
+        let problem = |error| format!("Unable to lock routes: {error}");
+        loop {
+            let file = OpenOptions::new()
+                .create(true)
+                .append(true)
+                .open(path)
+                .map_err(problem)?;
+            file.lock().map_err(problem)?;
+            // The one waited for may have put a new file in this one's place.
+            let held = file.metadata().map_err(problem)?.ino();
+            if std::fs::metadata(path).is_ok_and(|now| now.ino() == held) {
+                return Ok(Some(file));
+            }
+        }
+    }
+    #[cfg(not(unix))]
+    {
+        let _ = path;
+        Ok(None)
+    }
+}
+
 fn add_route(path: &Path, route: &Route) -> Result<(), String> {
     // A last line without a newline would swallow the new route.
     let joined =
         std::fs::read(path).is_ok_and(|bytes| bytes.last().is_some_and(|byte| *byte != b'\n'));
-    let mut file = OpenOptions::new()
+    let mut line = serde_json::to_string(route).map_err(|error| error.to_string())?;
+    line.push('\n');
+    if joined {
+        line.insert(0, '\n');
+    }
+    // One write, so that two copies adding at once cannot mix their lines.
+    OpenOptions::new()
         .create(true)
         .append(true)
         .open(path)
-        .map_err(|error| format!("Unable to open routes: {error}"))?;
-    if joined {
-        writeln!(file).map_err(|error| format!("Unable to write route: {error}"))?;
-    }
-    writeln!(
-        file,
-        "{}",
-        serde_json::to_string(route).map_err(|error| error.to_string())?
-    )
-    .map_err(|error| format!("Unable to write route: {error}"))
+        .map_err(|error| format!("Unable to open routes: {error}"))?
+        .write_all(line.as_bytes())
+        .map_err(|error| format!("Unable to write route: {error}"))
 }
 
 fn read_routes(path: &Path) -> Result<Vec<Route>, String> {
@@ -217,6 +245,8 @@ fn send_all(destinations: &[String], signal: &delivery::Signal) -> Vec<Delivery>
 }
 
 fn remove_route(path: &Path, signal: &str, destination: &str) -> Result<usize, String> {
+    // Removing from a file that is not there must not create it.
+    let _lock = if path.exists() { lock(path)? } else { None };
     let routes = read_routes(path)?;
     let signal = normalize(signal);
     let kept: Vec<&Route> = routes
@@ -312,6 +342,7 @@ fn run() -> Result<bool, Box<dyn std::error::Error>> {
                 destination: destination.trim().to_string(),
                 priority: priority.unwrap_or(0),
             };
+            let _lock = lock(path)?;
             let exists = read_routes(path)?
                 .iter()
                 .any(|r| r.signal == route.signal && r.destination == route.destination);
