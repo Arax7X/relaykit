@@ -418,3 +418,36 @@ fn routes_changed_at_the_same_time_are_all_kept_or_removed() {
         assert_eq!(change("remove-route"), "");
     }
 }
+
+#[test]
+fn a_message_may_begin_with_a_dash() {
+    let dir = workspace("dash");
+    let added = relaykit(
+        &dir,
+        &[
+            "add-route",
+            "--signal",
+            "deploy",
+            "--destination",
+            "#a",
+            "--priority",
+            "-1",
+        ],
+        &[],
+    );
+    assert!(added.status.success());
+    let out = relaykit(
+        &dir,
+        &[
+            "--json",
+            "dispatch",
+            "--signal",
+            "deploy",
+            "--message",
+            "- fixed login",
+        ],
+        &[],
+    );
+    assert!(out.status.success());
+    assert!(String::from_utf8_lossy(&out.stdout).contains("\"- fixed login\""));
+}

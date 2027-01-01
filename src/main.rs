@@ -54,7 +54,7 @@ enum Commands {
         #[arg(long)]
         destination: String,
         /// Higher numbers are sent first
-        #[arg(long)]
+        #[arg(long, allow_negative_numbers = true)]
         priority: Option<i32>,
     },
     /// Dispatch a signal to matching routes
@@ -66,7 +66,7 @@ enum Commands {
         #[arg(long)]
         field: Vec<String>,
         /// A sentence to show under the signal name
-        #[arg(long)]
+        #[arg(long, allow_hyphen_values = true)]
         message: Option<String>,
         /// Deliver the signal. Without this, only show where it would go.
         #[arg(long)]
