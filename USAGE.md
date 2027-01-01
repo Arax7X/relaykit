@@ -100,3 +100,7 @@ relaykit dispatch --signal deploy --message "Version 1.4 is live" --field status
 ```
 
 The sentence appears under the signal name. Webhooks receive it as `message`. An empty value is left out.
+
+## Microsoft Teams
+
+`teams:NAME` posts to the Teams webhook held in `$NAME`.

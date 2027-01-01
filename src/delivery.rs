@@ -7,6 +7,7 @@ use std::{collections::BTreeMap, thread, time::Duration};
 pub enum Kind {
     Discord,
     Slack,
+    Teams,
     Webhook,
 }
 
@@ -17,6 +18,7 @@ pub fn parse_target(destination: &str) -> Option<(Kind, &str)> {
     let kind = match kind {
         "discord" => Kind::Discord,
         "slack" => Kind::Slack,
+        "teams" => Kind::Teams,
         "webhook" => Kind::Webhook,
         _ => return None,
     };
@@ -63,6 +65,18 @@ pub fn payload(kind: Kind, signal: &Signal) -> Value {
                 .replace('&', "&amp;")
                 .replace('<', "&lt;")
                 .replace('>', "&gt;"),
+        }),
+        // Teams webhooks take an Adaptive Card.
+        Kind::Teams => json!({
+            "type": "message",
+            "attachments": [{
+                "contentType": "application/vnd.microsoft.card.adaptive",
+                "content": {
+                    "type": "AdaptiveCard",
+                    "version": "1.4",
+                    "body": [{ "type": "TextBlock", "text": signal.message().replace('\n', "\n\n"), "wrap": true }],
+                },
+            }],
         }),
         Kind::Webhook => {
             let mut body = json!({
@@ -213,5 +227,28 @@ mod tests {
             .as_str()
             .unwrap()
             .contains("&lt;!channel&gt;"));
+    }
+}
+
+#[cfg(test)]
+mod teams {
+    use super::*;
+
+    #[test]
+    fn a_teams_route_sends_a_card() {
+        let (kind, variable) = parse_target("teams:TEAM_HOOK").unwrap();
+        assert_eq!((kind, variable), (Kind::Teams, "TEAM_HOOK"));
+        let fields = BTreeMap::from([("status".to_string(), "ok".to_string())]);
+        let signal = Signal {
+            name: "deploy",
+            timestamp: "2026-01-01T00:00:00Z",
+            message: None,
+            fields: &fields,
+        };
+        let card = payload(kind, &signal);
+        assert_eq!(
+            card["attachments"][0]["content"]["body"][0]["text"],
+            "deploy\n\nstatus: ok"
+        );
     }
 }
