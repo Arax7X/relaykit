@@ -466,3 +466,23 @@ fn an_address_without_https_is_not_saved_as_a_label() {
         assert!(add(&dir, label).status.success(), "{label}");
     }
 }
+
+#[test]
+fn a_message_can_be_piped_in() {
+    let dir = workspace("piped");
+    let (url, received) = server(&["204 No Content"]);
+    assert!(add(&dir, "webhook:HOOK").status.success());
+    let mut child = std::process::Command::new(env!("CARGO_BIN_EXE_relaykit"))
+        .args(["dispatch", "--signal", "deploy", "--message", "-", "--send"])
+        .current_dir(&dir)
+        .env("HOOK", &url)
+        .env_remove("RELAYKIT_ROUTES")
+        .stdin(std::process::Stdio::piped())
+        .stdout(std::process::Stdio::null())
+        .spawn()
+        .unwrap();
+    std::io::Write::write_all(&mut child.stdin.take().unwrap(), b"disk 91% full\n/var\n").unwrap();
+    assert!(child.wait().unwrap().success());
+    let body = received.join().unwrap().remove(0);
+    assert_eq!(json(&body)["message"], "disk 91% full\n/var");
+}

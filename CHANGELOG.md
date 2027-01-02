@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- `--message -` reads the message from standard input, so the output of a command can be sent.
 - A Teams post that is turned away for coming too often, which Teams reports with HTTP 200, is retried and no longer shown as sent.
 - A webhook address written without `https://` is refused; it was saved, secret and all, as a label that is never sent.
 - A message that begins with a dash, such as a list of changes, and a negative `--priority` are accepted.

@@ -20,7 +20,7 @@ use serde::{Deserialize, Serialize};
 use std::{
     collections::BTreeMap,
     fs::{File, OpenOptions},
-    io::{BufRead, BufReader, Write},
+    io::{BufRead, BufReader, Read, Write},
     path::Path,
     process::ExitCode,
 };
@@ -65,7 +65,7 @@ enum Commands {
         /// Extra detail as key=value; repeatable
         #[arg(long)]
         field: Vec<String>,
-        /// A sentence to show under the signal name
+        /// A sentence to show under the signal name, or "-" to read it from standard input
         #[arg(long, allow_hyphen_values = true)]
         message: Option<String>,
         /// Deliver the signal. Without this, only show where it would go.
@@ -209,6 +209,18 @@ fn parse_fields(values: &[String]) -> Result<BTreeMap<String, String>, String> {
         fields.insert(key, field_value.trim().to_string());
     }
     Ok(fields)
+}
+
+/// Output piped from another command. Bytes that are not text are replaced, so an
+/// odd character in a log does not stop the alert.
+fn from_stdin() -> Result<String, String> {
+    let mut bytes = Vec::new();
+    // Far more than any chat shows; `yes` must not fill the memory.
+    std::io::stdin()
+        .take(64 * 1024)
+        .read_to_end(&mut bytes)
+        .map_err(|error| format!("Unable to read standard input: {error}"))?;
+    Ok(String::from_utf8_lossy(&bytes).into_owned())
 }
 
 fn matching_destinations(routes: &[Route], signal: &str) -> Vec<String> {
@@ -408,6 +420,10 @@ fn run() -> Result<bool, Box<dyn std::error::Error>> {
                 return Err("the signal name is empty".into());
             }
             let fields = parse_fields(&field).map_err(std::io::Error::other)?;
+            let message = match message {
+                Some(m) if m == "-" => Some(from_stdin()?),
+                other => other,
+            };
             let routes = read_routes(path).map_err(std::io::Error::other)?;
             let mut result = DispatchResult {
                 timestamp: Utc::now().to_rfc3339_opts(SecondsFormat::Millis, true),
